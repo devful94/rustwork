@@ -12,13 +12,54 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Locate or heal project layout
+        shell: pwsh
+        run: |
+          $root = (Get-Location).Path
+          $cargoDir = $null
+          if (Test-Path (Join-Path $root "Cargo.toml")) {
+            $cargoDir = $root
+          } else {
+            $foundCargo = Get-ChildItem -Path $root -Filter "Cargo.toml" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($foundCargo) { $cargoDir = $foundCargo.Directory.FullName }
+          }
+          if (-not $cargoDir) {
+            Write-Host "ERROR: Cargo.toml was not found in this repository." -ForegroundColor Red
+            exit 1
+          }
+
+          # If the user uploaded *.rs files flat into root via GitHub web UI, move them into src/ automatically
+          $srcDir = Join-Path $cargoDir "src"
+          if (-not (Test-Path (Join-Path $srcDir "main.rs"))) {
+            if (Test-Path (Join-Path $cargoDir "main.rs")) {
+              New-Item -ItemType Directory -Path $srcDir -Force | Out-Null
+              foreach ($f in @("main.rs","app.rs","icons.rs","models.rs","win32_shell.rs","persian_text.rs","math_eval.rs","vault.rs","phone_sync.rs")) {
+                $flat = Join-Path $cargoDir $f
+                if (Test-Path $flat) { Move-Item $flat (Join-Path $srcDir $f) -Force }
+              }
+              Write-Host "Moved flat *.rs files into src/ automatically." -ForegroundColor Yellow
+            }
+          }
+
+          if (-not (Test-Path (Join-Path $srcDir "main.rs"))) {
+            Write-Host "ERROR: The 'src' folder (src/main.rs, app.rs, ...) is missing from your GitHub repository!" -ForegroundColor Red
+            Write-Host "Found files in ${cargoDir}:" -ForegroundColor Yellow
+            Get-ChildItem -Path $cargoDir -Force | ForEach-Object { Write-Host "  - $($_.Name)" }
+            Write-Host "Please upload the entire 'src' folder into GitHub (or use GitHub Desktop / git push)." -ForegroundColor Cyan
+            exit 1
+          }
+
+          "CARGO_WORKDIR=$cargoDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
       - name: Build MizkarRust.exe (release, LTO, stripped)
+        working-directory: ${{ env.CARGO_WORKDIR }}
         run: cargo build --release
 
       - name: Package portable ZIP
+        working-directory: ${{ env.CARGO_WORKDIR }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path publish -Force | Out-Null
@@ -30,5 +71,5 @@ jobs:
         with:
           name: MizkarRust-Windows-x64
           path: |
-            publish/MizkarRust.exe
-            publish/MizkarRust-Windows-x64.zip
+            ${{ env.CARGO_WORKDIR }}/publish/MizkarRust.exe
+            ${{ env.CARGO_WORKDIR }}/publish/MizkarRust-Windows-x64.zip
