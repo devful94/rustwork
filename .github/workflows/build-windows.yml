@@ -1,0 +1,34 @@
+name: Build MizkarRust Standalone Windows EXE
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build MizkarRust.exe (release, LTO, stripped)
+        run: cargo build --release
+
+      - name: Package portable ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path publish -Force | Out-Null
+          Copy-Item target/release/MizkarRust.exe publish/MizkarRust.exe -Force
+          Compress-Archive -Path publish/MizkarRust.exe -DestinationPath publish/MizkarRust-Windows-x64.zip -Force
+
+      - name: Upload MizkarRust.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MizkarRust-Windows-x64
+          path: |
+            publish/MizkarRust.exe
+            publish/MizkarRust-Windows-x64.zip
